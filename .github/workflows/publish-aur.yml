@@ -1,0 +1,86 @@
+name: Publish to the AUR
+
+on:
+  push:
+    branches: [main]
+    paths: [PKGBUILD, LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-aur
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: build, install and push discoverybob-bin
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          # pacman's sandboxed download user cannot start in some container
+          # runtimes; package signatures are still verified.
+          sed -i -e 's/^#DisableSandboxFilesystem/DisableSandboxFilesystem/' \
+            -e 's/^#DisableSandboxSyscalls/DisableSandboxSyscalls/' /etc/pacman.conf
+          pacman -Syu --noconfirm --needed base-devel git openssh namcap >/dev/null
+          useradd -m builder
+
+      - uses: actions/checkout@v4
+
+      - name: Build and install the package
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/build"
+          mkdir -p "$build"
+          cp PKGBUILD LICENSE "$build/"
+          chown -R builder: "$build"
+          cd "$build"
+          namcap PKGBUILD
+          # shellcheck disable=SC1091
+          mapfile -t depends < <(. ./PKGBUILD && printf '%s\n' "${depends[@]}")
+          pacman -S --noconfirm --needed "${depends[@]}" >/dev/null
+          runuser -u builder -- makepkg --noconfirm
+          runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
+          namcap ./*.pkg.tar.zst || true
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          test -x /usr/bin/discoverybob
+          test -f /usr/share/applications/ai.omnim.discoverybob.desktop
+          ldd /usr/bin/discoverybob | { ! grep 'not found'; }
+          pacman -R --noconfirm discoverybob-bin
+
+      - name: Push the recipe to the AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_SSH_KNOWN_HOSTS: ${{ secrets.AUR_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/build"
+          pkgver="$(sed -n 's/^pkgver=//p' PKGBUILD)"
+          pkgrel="$(sed -n 's/^pkgrel=//p' PKGBUILD)"
+          ssh_dir="$RUNNER_TEMP/aur-ssh"
+          (umask 077 && mkdir -p "$ssh_dir" &&
+            printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$ssh_dir/key" &&
+            printf '%s\n' "$AUR_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts")
+          trap 'rm -rf "$ssh_dir"' EXIT
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts"
+          aur="$RUNNER_TEMP/aur"
+          # Cloning a package that does not exist yet gives an empty repository;
+          # the first push creates it.
+          git clone ssh://aur@aur.archlinux.org/discoverybob-bin.git "$aur"
+          git -C "$aur" rm -rq --ignore-unmatch .
+          cp PKGBUILD LICENSE "$build/.SRCINFO" "$aur/"
+          git -C "$aur" add PKGBUILD LICENSE .SRCINFO
+          if git -C "$aur" diff --cached --quiet; then
+            echo "The AUR already has discoverybob-bin $pkgver-$pkgrel."
+            exit 0
+          fi
+          git -C "$aur" -c user.name="discoverybob-release[bot]" \
+            -c user.email="discoverybob-release[bot]@users.noreply.github.com" \
+            commit -m "discoverybob-bin $pkgver-$pkgrel"
+          git -C "$aur" push origin HEAD:master
+          echo "Pushed discoverybob-bin $pkgver-$pkgrel to the AUR." >> "$GITHUB_STEP_SUMMARY"
