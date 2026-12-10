@@ -2,7 +2,7 @@
 # Rendered by packaging/render.sh from the DiscoveryBob release workflow and
 # published through omnim-ai/aur-discoverybob. Do not edit the AUR copy.
 pkgname=discoverybob-bin
-pkgver=0.1.53
+pkgver=0.1.54
 pkgrel=1
 pkgdesc='Live coach for customer-discovery calls: real-time transcript and the next question to ask'
 arch=('x86_64' 'aarch64')
@@ -20,8 +20,8 @@ conflicts=('discoverybob')
 options=('!strip' '!debug')
 source_x86_64=("discoverybob-linux-x86_64-${pkgver}.tar.gz::https://discoverybob.com/download/v${pkgver}/discoverybob-linux-x86_64.tar.gz")
 source_aarch64=("discoverybob-linux-aarch64-${pkgver}.tar.gz::https://discoverybob.com/download/v${pkgver}/discoverybob-linux-aarch64.tar.gz")
-sha256sums_x86_64=('d600a3ec8334ea13c17d5293906c1d505619bf5c517dcd9fc05b0fcbff4d3094')
-sha256sums_aarch64=('6df1d131cc5605f903d24832d07f9669ca943824b8eadfe0ec49ae5a6b02f938')
+sha256sums_x86_64=('e2dbe533f64c4bf2208e38505ba0ebfe09c69723c264bae807c8f6918d2639fe')
+sha256sums_aarch64=('6a187f502d089022317c59d1004b477f4ae34cb344e81597c92b74dbbd507f25')
 
 package() {
   cp -a "${srcdir}/usr" "${pkgdir}/"
